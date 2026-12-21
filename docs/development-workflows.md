@@ -5,25 +5,35 @@ Terraform-only repository for portal-core shared services. Branch strategy, trig
 ## Branch Strategy & Triggers
 
 ### Feature Development (feature/*, bugfix/*, hotfix/*)
-- **build-and-test.yml**: Runs on push to feature branches
-  - Executes Terraform plan for Development
+- **build-and-test.yml**: Runs on pushes to these branches that change `terraform/**` or the workflow itself
+  - Executes `terraform-plan-dev-push` for Development, separate from the required PR check
   - No apply or production actions
 
 ### Pull Requests → main
-- **pr-verify.yml**: Validation pipeline (runs on PR open/updates/reopen/ready for review)
-  - Dev Terraform plan always runs (copilot/* included; dependabot skipped)
-  - Prd Terraform plan requires `run-prd-plan` label
-  - Concurrency groups serialize dev/prd operations
+**pr-verify.yml** skips drafts. For non-draft PRs:
+
+| Event | Work requested |
+| --- | --- |
+| `opened`, `synchronize`, `reopened`, `ready_for_review` | Dev plan, including Dependabot and Copilot. With `deploy-dev` present, Dev plan/apply replaces the standalone plan (Dependabot runs neither Dev job in this case). With `run-prd-plan` present, also plan Prd. |
+| Add `deploy-dev` | Dev plan/apply only, except on Dependabot PRs. |
+| Add `run-prd-plan` | Prd plan only, even if `deploy-dev` is already present. |
+| Add any other label | GitHub may show a skipped run, but no jobs execute. |
+| Remove a label | No run. The new label set applies on the next source event. |
+
+Each label run has a unique workflow concurrency group so it cannot replace a pending source workflow or cancel a running one. Actual Terraform jobs still share the repository's environment locks. Code Quality and Dependabot policy checks do not run on label changes.
+
+For merge, check the current head's required `terraform-plan-dev`, `devops-secure-scanning / DevOps Secure Scanning` and `dependabot-policy` results. Only non-draft source events run the `terraform-plan-dev` gate. It requires `terraform-plan-dev-preview` to succeed without `deploy-dev`, or `terraform-plan-and-apply-dev` to succeed with it, and the other job to be skipped. The gate runs no Terraform. Branch pushes and label-only runs cannot substitute for it.
+
+If a Dependabot PR carries `deploy-dev` on a source event, neither Dev job runs and the gate fails. Remove the label and trigger fresh source validation (for example, reopen the PR). Re-running the old event retains the old labels.
 
 ### Main Branch (on merge)
 - **deploy-prd.yml**: Promotion pipeline
-  - Dev plan/apply → Prd plan/apply
-  - Triggers: push to `main`, weekly schedule (Thursday 3am UTC), manual dispatch
+  - Dev plan/apply → Prd plan/apply on pushes changing `terraform/**` or `deploy-prd.yml`, or manual dispatch
+  - Weekly schedule (Wednesday 02:00 UTC): Prd only
   - Workflow-level concurrency prevents overlapping runs
 
 ### On-Demand
 - **deploy-dev.yml**: Manual dispatch to refresh Development (plan+apply)
-- **devops-secure-scanning.yml**: Security scanning per repo schedule
 
 ## Standard Developer Flow
 
@@ -38,17 +48,18 @@ terraform -chdir=terraform plan -var-file=tfvars/dev.tfvars
 ```mermaid
 graph TD
     A[Create feature branch] --> B[Commit changes]
-    B --> C{Push to feature/*}
-    C --> D[build-and-test (Dev plan)]
-    D --> E[Open PR to main]
+    B --> C{Matching feature push?}
+    C -->|Yes| D["build-and-test (Dev plan)"]
+    C -->|No| E[Open non-draft PR to main]
+    D --> E
     E --> F[pr-verify triggers]
-    F --> G[Dev TF Plan]
+    F --> G[Dev TF Plan without deploy-dev]
     G --> H{Add run-prd-plan label?}
     H -->|Yes| I[Prd TF Plan]
     H -->|No| J[Review & Approve]
     I --> J
     J --> K[Merge PR]
-    K --> L[deploy-prd triggers]
+    K --> L[deploy-prd on matching paths only]
     L --> M[Dev Apply]
     M --> N[Prd Apply]
     
@@ -62,15 +73,16 @@ graph TD
 ### Infrastructure Notes
 - Plans and applies use OIDC with environment-scoped variables: `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`
 - Concurrency groups: `${{ github.repository }}-dev` and `${{ github.repository }}-prd`
-- Prd plan is opt-in via label; dev plan always runs on PRs (except dependabot)
 
 ## Quick Reference
 
 | Scenario           | Workflow       | Trigger                | Terraform     | Deploy |
 | ------------------ | -------------- | ---------------------- | ------------- | ------ |
-| Feature commit     | build-and-test | Push to feature/*      | Dev plan      | ❌      |
-| PR validation      | pr-verify      | PR to main             | Dev plan      | ❌      |
-| Merge to main      | deploy-prd     | Push to main / Thu 3am | Dev+Prd apply | ✅      |
+| Feature commit     | build-and-test | Matching push          | Dev plan      | ❌      |
+| PR validation      | pr-verify      | Non-draft source event, no controls | Dev plan | ❌ |
+| PR Dev deployment  | pr-verify      | `deploy-dev` (not Dependabot) | Dev apply | ✅ |
+| PR Prd preview     | pr-verify      | `run-prd-plan`         | Prd plan      | ❌      |
+| Merge to main      | deploy-prd     | Matching push          | Dev+Prd apply | ✅      |
 | Manual dev refresh | deploy-dev     | Manual dispatch        | Dev apply     | ✅      |
 
 ## Environment Variables

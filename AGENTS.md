@@ -27,6 +27,8 @@ terraform -chdir=terraform plan -var-file=tfvars/dev.tfvars
 
 Backend initialization and planning require the task to need backend evaluation and the required Azure OIDC environment to be available. The shared main-only CI validation action uses `init -backend=false -lockfile=readonly` and `validate` without Azure credentials, state access, or planning.
 
+Follow the [PR trigger rules](docs/development-workflows.md#pull-requests--main). Keep label runs separate from pending and running source checks. Verify the current head's `terraform-plan-dev` gate and its selected Dev preview or plan/apply succeeded; a branch push, skipped check or label-only run is not evidence.
+
 ## State and environment constraints
 
 - Terraform requires `>= 1.15.6`; provider constraints are defined in `terraform/providers.tf`.
