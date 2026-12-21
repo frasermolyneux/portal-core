@@ -10,17 +10,17 @@ Terraform-only repository for portal-core shared services. Branch strategy, trig
   - No apply or production actions
 
 ### Pull Requests → main
-**pr-verify.yml** skips drafts. For non-draft PRs:
+**PR Verify** (`pr-verify.yml`) handles source events. **PR Controls** (`pr-controls.yml`) listens only for label additions and calls the same Terraform jobs for eligible requests. Keeping `labeled` out of PR Verify prevents a skipped label run from making GitHub expect a fresh required check. Both workflows skip work on drafts.
 
 | Event | Work requested |
 | --- | --- |
 | `opened`, `synchronize`, `reopened`, `ready_for_review` | Dev plan, including Dependabot and Copilot. With `deploy-dev` present, Dev plan/apply replaces the standalone plan (Dependabot runs neither Dev job in this case). With `run-prd-plan` present, also plan Prd. |
 | Add `deploy-dev` | Dev plan/apply only, except on Dependabot PRs. |
 | Add `run-prd-plan` | Prd plan only, even if `deploy-dev` is already present. |
-| Add any other label | GitHub may show a skipped run, but no jobs execute. |
+| Add any other label | PR Controls skips its call. No PR Verify run. |
 | Remove a label | No run. The new label set applies on the next source event. |
 
-Each label run has a unique workflow concurrency group so it cannot replace a pending source workflow or cancel a running one. Actual Terraform jobs still share the repository's environment locks. Code Quality and Dependabot policy checks do not run on label changes.
+Each eligible control has its own workflow concurrency group. Source runs serialize per PR without cancelling active work, including Dev applies. Competing PR Terraform jobs use `queue: max` on the existing Dev and Prd locks so a control does not replace a pending source job. Environment approvals still apply. Code Quality and Dependabot policy checks do not run on label changes.
 
 For merge, check the current head's required `terraform-plan-dev`, `devops-secure-scanning / DevOps Secure Scanning` and `dependabot-policy` results. Only non-draft source events run the `terraform-plan-dev` gate. It requires `terraform-plan-dev-preview` to succeed without `deploy-dev`, or `terraform-plan-and-apply-dev` to succeed with it, and the other job to be skipped. The gate runs no Terraform. Branch pushes and label-only runs cannot substitute for it.
 
@@ -55,7 +55,7 @@ graph TD
     E --> F[pr-verify triggers]
     F --> G[Dev TF Plan without deploy-dev]
     G --> H{Add run-prd-plan label?}
-    H -->|Yes| I[Prd TF Plan]
+    H -->|Yes| I[PR Controls requests Prd TF Plan]
     H -->|No| J[Review & Approve]
     I --> J
     J --> K[Merge PR]
@@ -80,8 +80,8 @@ graph TD
 | ------------------ | -------------- | ---------------------- | ------------- | ------ |
 | Feature commit     | build-and-test | Matching push          | Dev plan      | ❌      |
 | PR validation      | pr-verify      | Non-draft source event, no controls | Dev plan | ❌ |
-| PR Dev deployment  | pr-verify      | `deploy-dev` (not Dependabot) | Dev apply | ✅ |
-| PR Prd preview     | pr-verify      | `run-prd-plan`         | Prd plan      | ❌      |
+| PR Dev deployment  | pr-verify (source) or pr-controls (addition) | `deploy-dev` (not Dependabot) | Dev apply | ✅ |
+| PR Prd preview     | pr-verify (source) or pr-controls (addition) | `run-prd-plan` | Prd plan | ❌ |
 | Merge to main      | deploy-prd     | Matching push          | Dev+Prd apply | ✅      |
 | Manual dev refresh | deploy-dev     | Manual dispatch        | Dev apply     | ✅      |
 
