@@ -6,7 +6,7 @@ Terraform-only repository for portal-core shared services. Branch strategy, trig
 
 ### Feature Development (feature/*, bugfix/*, hotfix/*)
 - **build-and-test.yml**: Runs on pushes to these branches that change `terraform/**` or the workflow itself
-  - Executes Terraform plan for Development
+  - Executes `terraform-plan-dev-push` for Development, separate from the required PR check
   - No apply or production actions
 
 ### Pull Requests → main
@@ -22,7 +22,9 @@ Terraform-only repository for portal-core shared services. Branch strategy, trig
 
 Each label run has a unique workflow concurrency group so it cannot replace a pending source workflow or cancel a running one. Actual Terraform jobs still share the repository's environment locks. Code Quality and Dependabot policy checks do not run on label changes.
 
-For merge, check the current head's required `terraform-plan-dev`, `devops-secure-scanning / DevOps Secure Scanning` and `dependabot-policy` results. A skipped `terraform-plan-dev (label only)` is not a Dev plan. If `deploy-dev` suppressed the standalone plan, remove the label and obtain a successful source check before merging.
+For merge, check the current head's required `terraform-plan-dev`, `devops-secure-scanning / DevOps Secure Scanning` and `dependabot-policy` results. Only non-draft source events run the `terraform-plan-dev` gate. It requires `terraform-plan-dev-preview` to succeed without `deploy-dev`, or `terraform-plan-and-apply-dev` to succeed with it, and the other job to be skipped. The gate runs no Terraform. Branch pushes and label-only runs cannot substitute for it.
+
+If a Dependabot PR carries `deploy-dev` on a source event, neither Dev job runs and the gate fails. Remove the label and trigger fresh source validation (for example, reopen the PR). Re-running the old event retains the old labels.
 
 ### Main Branch (on merge)
 - **deploy-prd.yml**: Promotion pipeline
