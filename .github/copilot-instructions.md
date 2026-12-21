@@ -11,5 +11,5 @@
 - Keep workload-specific resources out of this shared-infrastructure repository.
 - Put names and derived values in `locals.tf`; follow `docs/tf-resource-standards.md`.
 - Format checks use `terraform -chdir=terraform fmt -check -recursive`.
-- Follow the [PR trigger rules](../docs/development-workflows.md#pull-requests--main). Only `deploy-dev` and `run-prd-plan` additions request work on label events. Do not use label changes to refresh required checks.
+- Follow the [PR trigger rules](../docs/development-workflows.md#pull-requests--main). Only PR Controls listens for label additions and calls PR Verify for eligible `deploy-dev` or `run-prd-plan` requests. Never auto-cancel an active apply or use labels to refresh required checks.
 - Commit each root's `.terraform-version` and `.terraform.lock.hcl`. Select the exact root CLI pin before invoking Terraform; normal initialization uses `-lockfile=readonly`. Regenerate provider selections only in a reviewed dependency-update PR; never commit state, plans, or `.terraform/`.
