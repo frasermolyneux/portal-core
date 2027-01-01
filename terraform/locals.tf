@@ -48,9 +48,4 @@ locals {
     "ban-sync-failed"           = { max_delivery_count = 5, lock_duration = "PT5M", dead_lettering_on_message_expiration = true }
     "rule-action-continuations" = { max_delivery_count = 5, lock_duration = "PT5M", dead_lettering_on_message_expiration = true }
   }
-
-  app_insights_sampling_percentage = {
-    dev = 10
-    prd = 5
-  }
 }
